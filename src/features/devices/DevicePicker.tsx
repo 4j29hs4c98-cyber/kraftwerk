@@ -29,7 +29,10 @@ export function DevicePicker({ photo, taken, onPick, onSearch, onClose }: Props)
 
   // Die Auswahl öffnet unter der letzten Übung; ohne Sprung lägen die Vorschläge außerhalb des Bildes.
   const section = useRef<HTMLElement>(null)
-  useEffect(() => section.current?.scrollIntoView({ block: 'start' }), [chosen])
+  // Klammern nötig: Neuere Chrome-Versionen geben hier ein Promise zurück, das React sonst als Aufräumfunktion aufruft.
+  useEffect(() => {
+    section.current?.scrollIntoView({ block: 'start' })
+  }, [chosen])
 
   function choose(device: Device, capture: Capture | null, muscle: MuscleGroup | null) {
     const [only, ...others] = device.exercises

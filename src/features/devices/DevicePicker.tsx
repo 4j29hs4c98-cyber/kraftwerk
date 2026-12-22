@@ -10,7 +10,8 @@ import type { Capture } from './recognizer'
 
 export interface DeviceChoice {
   readonly device: Device
-  readonly capture: Capture | null
+  /** Kann noch in Arbeit sein, wenn das Gerät vor dem Ergebnis angetippt wurde. */
+  readonly capture: Promise<Capture> | null
 }
 
 interface Props {
@@ -34,7 +35,7 @@ export function DevicePicker({ photo, taken, onPick, onSearch, onClose }: Props)
     section.current?.scrollIntoView({ block: 'start' })
   }, [chosen])
 
-  function choose(device: Device, capture: Capture | null, muscle: MuscleGroup | null) {
+  function choose(device: Device, capture: Promise<Capture> | null, muscle: MuscleGroup | null) {
     const [only, ...others] = device.exercises
     if (only && others.length === 0 && !taken.has(only.key)) onPick(only, { device, capture })
     else setChosen({ device, capture, muscle })

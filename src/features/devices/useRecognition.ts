@@ -17,9 +17,18 @@ function toReference(device: string, embedding: string, own: boolean): Reference
   return vector ? [{ device, vector, own }] : []
 }
 
+async function compare(file: File, onProgress: (percent: number) => void): Promise<Capture> {
+  // Erst die Anzeige zeichnen: Das Modell rechnet im selben Faden und hält sie kurz an.
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  const { capturePhoto } = await import('./recognizer')
+  return capturePhoto(file, onProgress)
+}
+
 /** Vergleicht ein Foto mit den mitgelieferten Beispielen und den eigenen Fotos, alles auf dem Handy. */
 export function useRecognition(photos: readonly DevicePhoto[], initial: File | null) {
   const [state, setState] = useState<State>({ status: 'idle' })
+  /** Das laufende oder fertige Foto. So geht es nicht verloren, wenn das Gerät schon vor dem Ergebnis angetippt wird. */
+  const [capture, setCapture] = useState<Promise<Capture> | null>(null)
   const run = useRef(0)
 
   const references = useMemo(
@@ -31,15 +40,19 @@ export function useRecognition(photos: readonly DevicePhoto[], initial: File | n
     const current = ++run.current
     const isCurrent = () => run.current === current
     setState({ status: 'working', percent: 0 })
-    // Erst die Anzeige zeichnen: Das Modell rechnet im selben Faden und hält sie kurz an.
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    // Nach einem Fehler kann der zweite Download noch weiterlaufen und darf ihn nicht überschreiben.
+    const onProgress = (percent: number) => isCurrent() && setState((s) => (s.status === 'working' ? { status: 'working', percent } : s))
+    const task = compare(file, onProgress)
+    setCapture(task)
     try {
-      const { capturePhoto } = await import('./recognizer')
-      const capture = await capturePhoto(file, (percent) => isCurrent() && setState({ status: 'working', percent }))
-      if (isCurrent()) setState({ status: 'done', capture })
+      const result = await task
+      if (isCurrent()) setState({ status: 'done', capture: result })
     } catch (error) {
       console.warn('Geräteerkennung fehlgeschlagen', error)
-      if (isCurrent()) setState({ status: 'failed' })
+      if (isCurrent()) {
+        setCapture(null)
+        setState({ status: 'failed' })
+      }
     }
   }
 
@@ -56,5 +69,5 @@ export function useRecognition(photos: readonly DevicePhoto[], initial: File | n
     return { ...state, matches: vector ? rankDevices(vector, references) : [] }
   }, [state, references])
 
-  return { recognition, recognize }
+  return { recognition, recognize, capture }
 }

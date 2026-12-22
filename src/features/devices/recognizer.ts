@@ -3,7 +3,7 @@ import * as ort from 'onnxruntime-web/wasm'
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
 import { EMBEDDING_SIZE, encodeEmbedding } from './match'
 
-/** DINOv2 small (Meta, Apache 2.0), auf 8 Bit verkleinert. */
+/** DINOv2 small (Meta, Apache 2.0), auf 8 Bit verkleinert. Die Datei bleibt dauerhaft im Zwischenspeicher: Ein anderes Modell braucht einen neuen Dateinamen. */
 const MODEL_URL = `${import.meta.env.BASE_URL}modelle/dinov2-small-q8.onnx`
 const TOTAL_BYTES = 24_446_700 + 14_848_852
 

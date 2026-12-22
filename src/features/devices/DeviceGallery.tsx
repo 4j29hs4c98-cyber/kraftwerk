@@ -16,8 +16,8 @@ interface Props {
   readonly photos: readonly DevicePhoto[]
   /** Schon aufgenommenes Foto, das beim Öffnen verglichen wird. */
   readonly initialPhoto?: File | null
-  /** capture ist das Foto, das zur Wahl geführt hat; der Aufrufer merkt es sich nach der Bestätigung. */
-  readonly onChoose: (device: Device, capture: Capture | null, muscle: MuscleGroup | null) => void
+  /** capture ist das Foto, das zur Wahl geführt hat, eventuell noch in Arbeit; der Aufrufer merkt es sich nach der Bestätigung. */
+  readonly onChoose: (device: Device, capture: Promise<Capture> | null, muscle: MuscleGroup | null) => void
   /** Erlaubt zusätzlich Fotos aus dem Speicher des Handys, zum Einlernen zu Hause. */
   readonly allowStoredPhotos?: boolean
 }
@@ -26,8 +26,7 @@ const MUSCLES = Object.keys(MUSCLE_LABELS) as MuscleGroup[]
 
 export function DeviceGallery({ photos, initialPhoto = null, onChoose, allowStoredPhotos = false }: Props) {
   const [muscle, setMuscle] = useState<MuscleGroup | null>(null)
-  const { recognition, recognize } = useRecognition(photos, initialPhoto)
-  const capture = recognition.status === 'done' ? recognition.capture : null
+  const { recognition, recognize, capture } = useRecognition(photos, initialPhoto)
 
   const thumbs = useMemo(() => new Map(photos.map((p) => [p.device_key, p.thumb])), [photos])
   const devices = useMemo(() => {
@@ -94,7 +93,7 @@ export function DeviceGallery({ photos, initialPhoto = null, onChoose, allowStor
         {grid(shown)}
       </section>
 
-      <OwnDeviceForm key={capture?.embedding} suggestion={capture ? suggested[0]?.name : undefined} onCreate={(name) => onChoose(ownDevice(name), capture, null)} />
+      <OwnDeviceForm suggestion={suggested[0]?.name} onCreate={(name) => onChoose(ownDevice(name), capture, null)} />
     </div>
   )
 }
@@ -136,7 +135,8 @@ function RecognitionStatus({ recognition }: { readonly recognition: Recognition 
 }
 
 function OwnDeviceForm({ suggestion = '', onCreate }: { readonly suggestion?: string; readonly onCreate: (name: string) => void }) {
-  const [name, setName] = useState(suggestion ? `${suggestion} (eigenes Gerät)` : '')
+  const [typed, setTyped] = useState<string | null>(null)
+  const name = typed ?? (suggestion ? `${suggestion} (eigenes Gerät)` : '')
   const id = useId()
   const valid = name.trim().length > 0
   return (
@@ -152,7 +152,7 @@ function OwnDeviceForm({ suggestion = '', onCreate }: { readonly suggestion?: st
         id={id}
         value={name}
         maxLength={PLAN_LIMITS.displayNameMax}
-        onChange={(e) => setName(e.target.value)}
+        onChange={(e) => setTyped(e.target.value)}
         placeholder="z. B. Belt Squat"
         className="min-h-12 w-full rounded-xl border border-line bg-surface-2 px-4 text-base focus:border-accent focus:outline-none"
       />

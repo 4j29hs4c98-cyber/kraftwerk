@@ -18,21 +18,31 @@ export async function fetchDevicePhotos(): Promise<readonly DevicePhoto[]> {
   return applyPendingDevicePhotos(rows, pending)
 }
 
+async function knownPhotos(): Promise<readonly DevicePhoto[]> {
+  return ((await cachedValues(CACHE_KEY)).at(-1)?.[1] ?? []) as readonly DevicePhoto[]
+}
+
 async function loadMissingPhotos(): Promise<readonly DevicePhoto[]> {
-  const known = ((await cachedValues(CACHE_KEY)).at(-1)?.[1] ?? []) as readonly DevicePhoto[]
+  const known = await knownPhotos()
   const ids = unwrap(await supabase.from('device_photos').select('id').order('created_at')).map((r) => r.id)
   const byId = new Map(known.map((p) => [p.id, p]))
   const missing = ids.filter((id) => !byId.has(id))
   for (let i = 0; i < missing.length; i += CHUNK) {
-    const rows = unwrap(await supabase.from('device_photos').select('*').in('id', missing.slice(i, i + CHUNK)))
-    rows.forEach((row) => byId.set(row.id, row))
+    const { data, error } = await supabase.from('device_photos').select('*').in('id', missing.slice(i, i + CHUNK))
+    if (error) {
+      // Schon Geladenes behalten: Der nächste Aufruf holt nur noch den Rest.
+      if (i > 0) break
+      throw error
+    }
+    data.forEach((row) => byId.set(row.id, row))
   }
   return ids.flatMap((id) => byId.get(id) ?? [])
 }
 
 /** Merkt sich ein bestätigtes Foto für ein Gerät, auch offline. false, wenn es für das Gerät schon genug Fotos gibt. */
 export async function learnDevice(device: Pick<Device, 'key' | 'name'>, { embedding, thumb }: Capture): Promise<boolean> {
-  const photos = await fetchDevicePhotos()
+  // Ohne Netzabfrage, damit das Foto sofort in der Warteschlange liegt.
+  const photos = applyPendingDevicePhotos(await knownPhotos(), await pendingEntries())
   if (photos.filter((p) => p.device_key === device.key).length >= MAX_PHOTOS_PER_DEVICE) return false
   await submit({ kind: 'device.photo.add', id: crypto.randomUUID(), deviceKey: device.key, deviceName: isCustomKey(device.key) ? device.name : null, embedding, thumb })
   return true

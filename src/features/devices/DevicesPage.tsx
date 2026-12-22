@@ -21,6 +21,7 @@ export function DevicesPage() {
   const [deleting, setDeleting] = useState<DevicePhoto | null>(null)
   /** Neu eingehängt beginnt die Galerie nach jedem gelernten Foto wieder von vorn. */
   const [round, setRound] = useState(0)
+  const [saving, setSaving] = useState(false)
 
   if (photos.status === 'loading') return <LoadingState label="Geräte werden geladen" />
   if (photos.status === 'error') return <ErrorState message={photos.message} onRetry={photos.reload} />
@@ -36,14 +37,15 @@ export function DevicesPage() {
     }
   }
 
-  function learn(device: Device, capture: Capture | null) {
+  function learn(device: Device, capture: Promise<Capture> | null) {
     if (!capture) return setNotice(`Fotografiere zuerst das Gerät. Danach tippst du ${device.name} an, und ich merke mir das Foto.`)
+    setSaving(true)
     void run(async () => {
-      const learned = await learnDevice(device, capture)
+      const learned = await learnDevice(device, await capture)
       setRound((r) => r + 1)
       window.scrollTo({ top: 0 })
       return learned ? `Gemerkt: ${device.name}. Du kannst gleich das nächste Gerät fotografieren.` : `Für ${device.name} gibt es schon ${MAX_PHOTOS_PER_DEVICE} Fotos. Lösche unten eines, wenn du ein neues willst.`
-    })
+    }).finally(() => setSaving(false))
   }
 
   return (
@@ -56,7 +58,10 @@ export function DevicesPage() {
         <InlineError message={error} />
         {notice && <p role="status" className="rounded-xl bg-ok/10 px-4 py-3 text-sm text-ok">{notice}</p>}
         <Card>
-          <DeviceGallery key={round} photos={photos.data} onChoose={learn} allowStoredPhotos />
+          {saving && <p role="status" className="mb-3 text-sm text-muted">Foto wird gemerkt, einen Moment.</p>}
+          <div inert={saving} className={saving ? 'opacity-50' : undefined}>
+            <DeviceGallery key={round} photos={photos.data} onChoose={learn} allowStoredPhotos />
+          </div>
         </Card>
         <Card>
           <SectionTitle>{`Deine Fotos (${photos.data.length})`}</SectionTitle>

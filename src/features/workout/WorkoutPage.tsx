@@ -151,7 +151,7 @@ function WorkoutSession({ loaded }: { readonly loaded: Loaded }) {
   function rememberDevice({ device, capture }: DeviceChoice) {
     recordUsage(currentUserId(), device.key)
     if (!capture) return
-    learnDevice(device, capture).catch((error: unknown) => {
+    capture.then((photo) => learnDevice(device, photo)).catch((error: unknown) => {
       console.warn('Gerätefoto nicht gemerkt', error)
       setLearnError('Die Übung ist dabei, aber das Gerätefoto konnte nicht gemerkt werden.')
     })

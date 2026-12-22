@@ -18,6 +18,10 @@ create table public.device_photos (
 -- Deckt auch den FK über user_id ab
 create index device_photos_user_id_created_at_idx on public.device_photos (user_id, created_at);
 
+-- Supabase vergibt für neue Tabellen keine Rechte mehr von selbst. Ändern braucht die App nicht.
+revoke all on public.device_photos from anon, authenticated;
+grant select, insert, delete on public.device_photos to authenticated;
+
 alter table public.device_photos enable row level security;
 
 create policy "device_photos_own" on public.device_photos

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { Button } from '../../components/Button'
 import { Card, PageHeader, SectionTitle } from '../../components/Card'
 import { Field } from '../../components/Field'
@@ -159,6 +159,11 @@ export function ProfilePage() {
       <div className="flex flex-col gap-4">
         <AboutCard />
         <TrainingCard />
+        <Card>
+          <SectionTitle>Geräte im Gym</SectionTitle>
+          <p className="text-sm text-muted">Fotografiere deine Geräte einmal, dann erkennt die App sie im Training sicherer.</p>
+          <Link to="/geraete" className="mt-3 inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-line bg-surface-2 px-5 font-semibold hover:border-muted">Geräte einlernen</Link>
+        </Card>
         <Card>
           <SectionTitle>Konto</SectionTitle>
           <InlineError message={error} />

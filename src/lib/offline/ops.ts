@@ -39,6 +39,16 @@ export type OutboxOp =
   | { readonly kind: 'weight.upsert'; readonly measuredOn: string; readonly weightKg: number; readonly bodyFatPct: number | null }
   /** Vollständiger Stand eines Plantags; der Tag behält seine id, damit ein laufendes Training weitergeht. */
   | { readonly kind: 'plan.day.set'; readonly planDayId: string; readonly exercises: readonly NewPlanExercise[] }
+  /** Bestätigtes Gerätefoto: Vergleichswerte und Vorschaubild, nie das ganze Foto. */
+  | {
+      readonly kind: 'device.photo.add'
+      readonly id: string
+      readonly deviceKey: string
+      readonly deviceName: string | null
+      readonly embedding: string
+      readonly thumb: string
+    }
+  | { readonly kind: 'device.photo.delete'; readonly id: string }
 
 export interface OutboxEntry {
   /** Speicherschlüssel; sortiert in Reihenfolge des Eintragens. */
@@ -124,6 +134,10 @@ export function isValidOp(op: unknown): op is OutboxOp {
       return isDay(op.measuredOn) && isNum(op.weightKg) && op.weightKg > 0 && optional(op.bodyFatPct, isNum)
     case 'plan.day.set':
       return isId(op.planDayId) && Array.isArray(op.exercises) && op.exercises.every(isPlanExercise) && dayExerciseErrors(op.exercises).length === 0
+    case 'device.photo.add':
+      return isId(op.id) && isText(op.deviceKey, 100) && optional(op.deviceName, (x) => isText(x, 80)) && isText(op.embedding, 512) && isText(op.thumb, 60_000)
+    case 'device.photo.delete':
+      return isId(op.id)
     default:
       return false
   }
@@ -176,5 +190,9 @@ export function describeOp(op: OutboxOp | null): string {
       return `Gewicht ${op.weightKg} kg am ${op.measuredOn}`
     case 'plan.day.set':
       return `Trainingsplan geändert (${op.exercises.length} Übungen am Tag)`
+    case 'device.photo.add':
+      return 'Gerätefoto gemerkt'
+    case 'device.photo.delete':
+      return 'Gerätefoto gelöscht'
   }
 }

@@ -1,5 +1,6 @@
 import type { Equipment } from '../profile/types'
 import { parseNumber } from '../profile/body'
+import { deviceStartWeight } from '../devices/catalog'
 import { exerciseName, getExercise } from '../plan/exercises'
 import { exerciseErrors } from '../plan/planModel'
 import { adHocSpec, type ExercisePick, type ExerciseSettings } from './session'
@@ -22,6 +23,8 @@ const EASY_START_KG: ReadonlyArray<readonly [Equipment, number]> = [
 ]
 
 export function easyStartWeight(key: string): number | null {
+  const fromDevice = deviceStartWeight(key)
+  if (fromDevice !== null) return fromDevice
   const equipment = getExercise(key)?.equipment ?? []
   return EASY_START_KG.find(([item]) => equipment.includes(item))?.[1] ?? null
 }

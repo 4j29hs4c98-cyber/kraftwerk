@@ -87,6 +87,17 @@ export function createExecutor(client: Client): Executor {
         return toResult(
           await client.rpc('set_plan_day_exercises', { p_plan_day_id: op.planDayId, p_exercises: op.exercises.map(toExerciseArg) as unknown as Json }),
         )
+      case 'device.photo.add':
+        return toResult(
+          await client
+            .from('device_photos')
+            .upsert(
+              { id: op.id, device_key: op.deviceKey, device_name: op.deviceName, embedding: op.embedding, thumb: op.thumb },
+              { onConflict: 'id', ignoreDuplicates: true },
+            ),
+        )
+      case 'device.photo.delete':
+        return toResult(await client.from('device_photos').delete().eq('id', op.id))
     }
   }
 }

@@ -53,7 +53,7 @@ export default defineConfig(({ command }) => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'],
           globIgnores: ['404.html'],
           navigateFallback: 'index.html',
           cleanupOutdatedCaches: true,
@@ -72,7 +72,13 @@ export default defineConfig(({ command }) => {
               // Scanner-Wasm (rund 0,9 MB): nicht im Precache, damit die Installation klein bleibt. Es wird beim ersten Scan geholt und bleibt dann offline verfügbar.
               urlPattern: ({ url }) => url.pathname.endsWith('.wasm'),
               handler: 'CacheFirst',
-              options: { cacheName: 'scanner-wasm', expiration: { maxEntries: 2 } },
+              options: { cacheName: 'scanner-wasm', expiration: { maxEntries: 4 } },
+            },
+            {
+              // Bildmodell der Geräteerkennung (rund 24 MB): erst beim ersten Foto holen, danach offline verfügbar.
+              urlPattern: ({ url }) => url.pathname.endsWith('.onnx'),
+              handler: 'CacheFirst',
+              options: { cacheName: 'geraete-modell', expiration: { maxEntries: 1 } },
             },
           ],
         },

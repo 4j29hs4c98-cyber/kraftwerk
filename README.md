@@ -38,7 +38,7 @@ Kraftwerk ist eine installierbare Web-App (PWA) und läuft danach im Vollbild oh
 3. **Zum Startbildschirm hinzufügen** wählen und **Installieren** bestätigen (je nach Version heißt der Punkt direkt **App installieren**).
 4. Die App über das neue Symbol starten und dort einmal anmelden.
 
-Beim ersten Öffnen der Kamera (Barcode-Scanner) fragt Chrome nach der Erlaubnis: **Beim Verwenden der App zulassen** wählen.
+Beim ersten Öffnen des Barcode-Scanners fragt Chrome nach der Erlaubnis: **Beim Verwenden der App zulassen** wählen.
 Wurde sie abgelehnt: in Chrome die Seite öffnen, links neben der Adresse auf das Symbol tippen, **Berechtigungen > Kamera** erlauben.
 
 ## Offline und Updates
@@ -75,6 +75,7 @@ src/
     profile/      Profil-Typen, Auswahl-Felder, Einstellungen
     plan/         Übungsbibliothek, Plangenerator (rein, getestet), Plan-Ansicht, Editor (editor/), Excel-Import (import/)
     workout/      Workout-Modus, Progression (rein, getestet), Pausen-Timer
+    devices/      Geräte im Gym: Katalog, Galerie, Bildvergleich (match.ts, recognizer.ts), eigene Fotos
     nutrition/    Kalorien- und Makroziele (rein, getestet), Tagesprotokoll, Ernährungsplan (mealPlan/: Modell, Varianten, Import, Editor, Planeinhaltung),
                   Lebensmittel (foods/: Grundliste, Grammrechnung, eigene Lebensmittel)
     progress/     Kalender, Wochenserie, Kurven (charts/: eigene SVG-Kurven, Rechenlogik getestet), Trainingsverlauf (history/)
@@ -122,6 +123,13 @@ Abhängigkeit zu React oder Supabase und ist mit Vitest abgedeckt.
 - **Übungen im Training ändern:** Entfernen und Hinzufügen gelten nur heute oder auch im Plan. Entfernte Übungen bleiben als Zeile mit "Rückgängig" stehen,
   ihre abgehakten Sätze zählen weiter. "Änderungen von heute in den Plan übernehmen" überträgt Tausch, Satzzahlen, neue und entfernte Übungen auf einmal
   (`workout/todayAsPlan.ts`, getestet). Ein Tag ohne Übungen ist erlaubt.
+- **Geräte erkennen:** "Geräte ansehen" zeigt eine Galerie nach Muskelgruppe, "Gerät fotografieren" stellt die drei ähnlichsten Geräte nach oben. Der Vergleich
+  läuft ganz auf dem Handy mit dem Bildmodell DINOv2 small (Apache 2.0, `public/modelle/`) und kostet nichts. Modell und Laufzeit (rund 40 MB, komprimiert
+  weniger) werden beim ersten Foto geladen und bleiben danach offline verfügbar. Bestätigte Fotos merkt sich die App als Vergleichswert mit kleinem
+  Vorschaubild (`device_photos`, höchstens 6 je Gerät, nur für das eigene Konto, auch offline über die Warteschlange). "Erkannt" heißt es nur bei einem sehr
+  ähnlichen eigenen Foto mit klarem Abstand, sonst "Ich bin mir nicht sicher". Vorab einlernen: Profil > Geräte einlernen.
+  Im Versuch lag mit fremden Beispielfotos das richtige Gerät in 35 von 53 Fällen (66 %) unter den ersten drei.
+- **Beispielfotos:** Nur frei lizenzierte Bilder, Nachweise in `devices/pictures.ts` und in der App unter "Meine Geräte". Geräte ohne freies Foto haben eine Zeichnung.
 - **Wochentage und Ruhetage:** Plantage können einen Wochentag haben (`plan_days.weekday`, 0 = Montag bis 6 = Sonntag; alle Tage oder keiner, jeder
   höchstens einmal) und Ruhetage sein (`is_rest`, ohne Übungen). Mit Wochentagen gilt heute der Tag des heutigen Wochentags (lokal); Ruhetag oder
   Wochentag ohne Eintrag zeigt "Heute ist Ruhetag" mit dem nächsten Trainingstag, trainieren lässt sich trotzdem jeder Tag. Ohne Wochentage bleibt

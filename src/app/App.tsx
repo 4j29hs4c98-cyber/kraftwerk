@@ -9,6 +9,7 @@ import { RequireAuth, RequireOnboarded, RequireNotOnboarded } from './guards'
 
 // Seiten hinter dem Login werden erst bei Bedarf geladen.
 const TodayPage = lazy(() => import('../features/home/TodayPage').then((m) => ({ default: m.TodayPage })))
+const DevicesPage = lazy(() => import('../features/devices/DevicesPage').then((m) => ({ default: m.DevicesPage })))
 const NutritionPage = lazy(() => import('../features/nutrition/NutritionPage').then((m) => ({ default: m.NutritionPage })))
 const OnboardingPage = lazy(() => import('../features/onboarding/OnboardingPage').then((m) => ({ default: m.OnboardingPage })))
 const PlanPage = lazy(() => import('../features/plan/PlanPage').then((m) => ({ default: m.PlanPage })))
@@ -37,6 +38,7 @@ export function App() {
             <Route path="/fortschritt" element={<ProgressPage />} />
             <Route path="/fortschritt/verlauf/:workoutId" element={<WorkoutDetailPage />} />
             <Route path="/profil" element={<ProfilePage />} />
+            <Route path="/geraete" element={<DevicesPage />} />
           </Route>
         </Route>
       </Route>

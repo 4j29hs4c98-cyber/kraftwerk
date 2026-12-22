@@ -8,6 +8,11 @@ import { ErrorState, InlineError, LoadingState } from '../../components/States'
 import { SyncStatus } from '../../components/SyncStatus'
 import { useAsync } from '../../lib/useAsync'
 import { fetchActivePlan, type PlanDay } from '../plan/api'
+import { learnDevice } from '../devices/api'
+import { DevicePicker, type DeviceChoice } from '../devices/DevicePicker'
+import { PhotoButton } from '../devices/PhotoButton'
+import { recordUsage } from '../devices/usage'
+import { currentUserId } from '../../lib/offline'
 import { exerciseName } from '../plan/exercises'
 import { ExerciseList } from '../plan/DayCard'
 import { fetchLastSets, findOpenWorkout, type WorkoutRow } from './api'
@@ -71,8 +76,10 @@ function WorkoutSession({ loaded }: { readonly loaded: Loaded }) {
   const session = useWorkout(loaded.day, loaded.entries, loaded.openWorkout)
   const { workout, started, entries } = session
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null)
-  const [adding, setAdding] = useState(false)
-  const [picked, setPicked] = useState<ExercisePick | null>(null)
+  const [adding, setAdding] = useState<'search' | 'devices' | null>(null)
+  const [photo, setPhoto] = useState<File | null>(null)
+  const [picked, setPicked] = useState<{ readonly pick: ExercisePick; readonly choice?: DeviceChoice } | null>(null)
+  const [learnError, setLearnError] = useState<string | null>(null)
   const [removingUid, setRemovingUid] = useState<string | null>(null)
   const visible = visibleEntries(entries)
   // Entfernte Übungen dürfen wieder gewählt werden; sie kommen dann mit ihren Sätzen zurück.
@@ -129,9 +136,25 @@ function WorkoutSession({ loaded }: { readonly loaded: Loaded }) {
     return removed && { ...removed, sets: removed.sets.length }
   }
 
-  function pick(choice: ExercisePick) {
-    setAdding(false)
-    setPicked(choice)
+  function pick(exercise: ExercisePick, choice?: DeviceChoice) {
+    setAdding(null)
+    setPicked({ pick: exercise, choice })
+  }
+
+  function openDevices(file: File | null) {
+    setPhoto(file)
+    setLearnError(null)
+    setAdding('devices')
+  }
+
+  /** Erst mit dem Speichern der Übung gilt das Gerät als bestätigt. */
+  function rememberDevice({ device, capture }: DeviceChoice) {
+    recordUsage(currentUserId(), device.key)
+    if (!capture) return
+    learnDevice(device, capture).catch((error: unknown) => {
+      console.warn('Gerätefoto nicht gemerkt', error)
+      setLearnError('Die Übung ist dabei, aber das Gerätefoto konnte nicht gemerkt werden.')
+    })
   }
 
   const removing = entries.find((e) => e.uid === removingUid)
@@ -201,17 +224,26 @@ function WorkoutSession({ loaded }: { readonly loaded: Loaded }) {
                 Heute steht keine Übung mehr an. {loggedCount > 0 ? 'Du kannst das Training beenden oder eine Übung hinzufügen.' : 'Füge eine Übung hinzu oder brich das Training oben links ab.'}
               </p>
             )}
-            {adding ? (
+            <InlineError message={learnError} />
+            {adding === 'devices' && (
+              <DevicePicker photo={photo} taken={taken} onPick={pick} onSearch={() => setAdding('search')} onClose={() => setAdding(null)} />
+            )}
+            {adding === 'search' && (
               <ExercisePicker
                 taken={taken}
                 onPickLibrary={(key) => pick(pickLibrary(key))}
                 onAddCustom={(name) => pick(pickCustom(name))}
-                onClose={() => setAdding(false)}
+                onClose={() => setAdding(null)}
               />
-            ) : (
-              <Button variant="secondary" block className="min-h-12" onClick={() => setAdding(true)}>
-                Übung hinzufügen
-              </Button>
+            )}
+            {adding === null && (
+              <div className="grid grid-cols-2 gap-2">
+                <div className="col-span-2">
+                  <Button variant="secondary" block onClick={() => setAdding('search')}>Übung hinzufügen</Button>
+                </div>
+                <PhotoButton onPhoto={openDevices}>Gerät fotografieren</PhotoButton>
+                <Button variant="secondary" className="px-3" onClick={() => openDevices(null)}>Geräte ansehen</Button>
+              </div>
             )}
             {planChanges}
           </>
@@ -244,11 +276,12 @@ function WorkoutSession({ loaded }: { readonly loaded: Loaded }) {
       )}
       {picked && (
         <ExerciseSettingsDialog
-          pick={picked}
-          known={knownSettings(picked.key)}
+          pick={picked.pick}
+          known={knownSettings(picked.pick.key)}
           onSave={(settings, scope) => {
             setPicked(null)
-            void session.addExercise(picked, settings, scope)
+            void session.addExercise(picked.pick, settings, scope)
+            if (picked.choice) rememberDevice(picked.choice)
           }}
           onCancel={() => setPicked(null)}
         />

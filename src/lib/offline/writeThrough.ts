@@ -1,3 +1,4 @@
+import { applyPendingDevicePhotos, type DevicePhoto } from '../../features/devices/pending'
 import { applyPendingFood } from '../../features/nutrition/pending'
 import type { PlanDetail } from '../../features/plan/api'
 import { applyPendingPlan } from '../../features/plan/planDay'
@@ -60,6 +61,11 @@ export function writeThrough(key: string, value: unknown, entry: OutboxEntry, ct
   }
 
   if (op.kind === 'plan.day.set') return key === 'plan:active' && value ? applyPendingPlan(value as PlanDetail, one) : KEEP
+
+  if (op.kind === 'device.photo.add' || op.kind === 'device.photo.delete') {
+    const rows = key === 'devices:photos' ? asArray<DevicePhoto>(value) : null
+    return rows ? applyPendingDevicePhotos(rows, one) : KEEP
+  }
 
   // Ab hier Trainings-Einträge.
   if (key.startsWith('workout:open:')) {

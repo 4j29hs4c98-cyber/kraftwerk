@@ -41,6 +41,36 @@ export type Database = {
         }
         Relationships: []
       }
+      device_photos: {
+        Row: {
+          created_at: string
+          device_key: string
+          device_name: string | null
+          embedding: string
+          id: string
+          thumb: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          device_key: string
+          device_name?: string | null
+          embedding: string
+          id?: string
+          thumb: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          device_key?: string
+          device_name?: string | null
+          embedding?: string
+          id?: string
+          thumb?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       food_entries: {
         Row: {
           carbs_g: number | null

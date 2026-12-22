@@ -1,4 +1,4 @@
-import type { OutboxEntry } from '../../lib/offline/ops'
+import type { FailedEntry } from '../../lib/offline/ops'
 import type { PlanDetail, PlanExerciseRow } from './api'
 import { defaultRestSeconds, exerciseName } from './exercises'
 import { exerciseErrors, PLAN_LIMITS, type NewPlanExercise } from './planModel'
@@ -45,10 +45,10 @@ export function dayExerciseErrors(list: readonly NewPlanExercise[]): string[] {
 }
 
 /** Legt noch nicht übertragene Planänderungen über den geladenen Plan. */
-export function applyPendingPlan(detail: PlanDetail | null, entries: readonly OutboxEntry[]): PlanDetail | null {
+export function applyPendingPlan(detail: PlanDetail | null, entries: ReadonlyArray<Pick<FailedEntry, 'op' | 'createdAt' | 'userId'>>): PlanDetail | null {
   if (!detail) return null
   return entries.reduce<PlanDetail>((current, { op, createdAt, userId }) => {
-    if (op.kind !== 'plan.day.set' || !current.days.some((d) => d.id === op.planDayId)) return current
+    if (op?.kind !== 'plan.day.set' || !current.days.some((d) => d.id === op.planDayId)) return current
     const exercises = op.exercises.map(
       (e, position): PlanExerciseRow => ({
         id: `lokal:${op.planDayId}:${e.exerciseKey}`,

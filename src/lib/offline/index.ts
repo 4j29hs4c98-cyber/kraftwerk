@@ -2,7 +2,7 @@ import { supabase } from '../supabase'
 import type { OpenWorkoutView } from '../../features/workout/pending'
 import { createReadCache, type ReadOptions } from './cache'
 import { createExecutor } from './execute'
-import type { OutboxEntry, OutboxOp } from './ops'
+import { supersededPlanEdits, type FailedEntry, type OutboxEntry, type OutboxOp } from './ops'
 import { createSyncEngine } from './outbox'
 import { createBrowserStore } from './store'
 import { writeThrough } from './writeThrough'
@@ -45,11 +45,8 @@ async function applyToCache(entry: OutboxEntry): Promise<void> {
   await cache.transform(userId, (key, value) => writeThrough(key, value, entry, { userId, openWorkouts }))
 }
 
-/** Ein übertragener Plantag ist vollständig: Ältere gescheiterte Stände desselben Tages würden ihn beim erneuten Senden zurückdrehen. */
 async function dropSupersededPlanEdits({ op }: OutboxEntry): Promise<void> {
-  if (op.kind !== 'plan.day.set') return
-  const old = syncEngine.getSnapshot().failed.filter((f) => f.op?.kind === 'plan.day.set' && f.op.planDayId === op.planDayId)
-  for (const failed of old) await syncEngine.discardFailed(failed.key)
+  for (const failed of supersededPlanEdits(syncEngine.getSnapshot().failed, op)) await syncEngine.discardFailed(failed.key)
 }
 
 export const syncEngine = createSyncEngine({
@@ -108,6 +105,10 @@ export function submit(op: OutboxOp): Promise<void> {
 
 export function pendingEntries(): Promise<OutboxEntry[]> {
   return syncEngine.pending()
+}
+
+export function failedEntries(): readonly FailedEntry[] {
+  return syncEngine.getSnapshot().failed
 }
 
 function clearRetry() {

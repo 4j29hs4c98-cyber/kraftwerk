@@ -1,4 +1,4 @@
-import { cachedRead, cachedValues, pendingEntries, submit } from '../../lib/offline'
+import { cachedRead, cachedValues, failedEntries, pendingEntries, submit } from '../../lib/offline'
 import { rpcCreatePlan } from '../../lib/rpc'
 import { supabase, unwrap, unwrapMaybe, UserFacingError } from '../../lib/supabase'
 import type { Tables } from '../../types/database'
@@ -38,7 +38,8 @@ async function localPlan(): Promise<PlanDetail | null> {
   // Erst die Warteschlange, dann der Vorrat: Wird dazwischen übertragen, steckt die Änderung schon im Vorrat.
   const pending = await pendingEntries()
   const cached = (await cachedValues('plan:active')).at(-1)?.[1] as PlanDetail | null | undefined
-  return cached ? applyPendingPlan(cached, pending) : fetchActivePlan()
+  // Gescheiterte Änderungen zählen mit, sonst ginge ihr Inhalt mit der nächsten Änderung still verloren.
+  return applyPendingPlan(cached ?? (await fetchActivePlan()), [...failedEntries(), ...pending])
 }
 
 let planEdits: Promise<unknown> = Promise.resolve()

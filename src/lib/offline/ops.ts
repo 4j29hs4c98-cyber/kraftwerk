@@ -137,6 +137,15 @@ export function isFailedEntry(value: unknown): value is FailedEntry {
   return isObj(value) && typeof value.key === 'string' && typeof value.userId === 'string' && typeof value.error === 'string' && (value.op === null || isValidOp(value.op))
 }
 
+/**
+ * Gescheiterte Änderungen am selben Plantag, die op überholt: op enthält den vollständigen
+ * Tag samt dieser Änderungen, ein erneutes Senden würde ihn nur zurückdrehen.
+ */
+export function supersededPlanEdits(failed: readonly FailedEntry[], op: OutboxOp): readonly FailedEntry[] {
+  if (op.kind !== 'plan.day.set') return []
+  return failed.filter((f) => f.op?.kind === 'plan.day.set' && f.op.planDayId === op.planDayId)
+}
+
 /** Kurzform für Protokolle: Art und Schlüssel, nie Inhalte wie Gewicht oder Essen. */
 export function logLabel(key: string, op: unknown): string {
   const kind = isObj(op) && typeof op.kind === 'string' ? op.kind : 'unbekannt'

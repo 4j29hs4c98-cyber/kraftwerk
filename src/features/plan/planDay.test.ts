@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { OutboxEntry, OutboxOp } from '../../lib/offline/ops'
+import { supersededPlanEdits, type FailedEntry, type OutboxEntry, type OutboxOp } from '../../lib/offline/ops'
 import type { PlanDetail } from './api'
 import { applyPendingPlan, dayExerciseErrors, fromRow, insertExercise } from './planDay'
 import type { NewPlanExercise } from './planModel'
@@ -33,6 +33,22 @@ describe('applyPendingPlan', () => {
   it('ignores changes to a day of another plan', () => {
     expect(applyPendingPlan(detail, [queued({ kind: 'plan.day.set', planDayId: 'weg', exercises: [] })])).toEqual(detail)
     expect(applyPendingPlan(null, [])).toBeNull()
+  })
+})
+
+describe('gescheiterte Planänderungen', () => {
+  const failed = (key: string, op: OutboxOp | null): FailedEntry => ({ key, userId: 'u', createdAt: '2026-12-22T10:00:00Z', op, error: 'x', failedAt: '' })
+  const day = (planDayId: string, exercises: readonly NewPlanExercise[]): OutboxOp => ({ kind: 'plan.day.set', planDayId, exercises })
+
+  it('counts a failed change in, so the next change still contains it', () => {
+    const next = applyPendingPlan(detail, [failed('a', null), failed('b', day('d1', [ex('latzug')]))])
+    expect(next?.days[0]?.exercises.map((e) => e.exercise_key)).toEqual(['latzug'])
+  })
+
+  it('drops only older changes to the same day once a newer one arrived', () => {
+    const all = [failed('a', day('d1', [])), failed('b', day('d2', [])), failed('c', null)]
+    expect(supersededPlanEdits(all, day('d1', [ex('latzug')])).map((f) => f.key)).toEqual(['a'])
+    expect(supersededPlanEdits(all, { kind: 'workout.discard', workoutId: 'w' } as unknown as OutboxOp)).toEqual([])
   })
 })
 

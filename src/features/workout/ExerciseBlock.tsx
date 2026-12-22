@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { IconCheck } from '../../app/icons'
+import { IconCheck, IconTrash } from '../../app/icons'
 import { Button } from '../../components/Button'
 import { exerciseName, getExercise, MUSCLE_LABELS, repsUnitLabel } from '../plan/exercises'
 import { ExercisePicker } from '../plan/editor/ExercisePicker'
@@ -15,6 +15,7 @@ interface Props {
   readonly onEdit: (setIndex: number, patch: Partial<SetEntry>) => void
   readonly onToggle: (setIndex: number) => void
   readonly onSwap: (pick: ExercisePick) => void
+  readonly onRemove: () => void
   readonly onAddSet: () => void
   readonly onRemoveSet: () => void
 }
@@ -34,7 +35,7 @@ function hint(entry: ExerciseEntry): string {
 const inputClass =
   'min-h-12 w-full rounded-xl border border-line bg-surface-2 px-2 text-center text-lg font-semibold tabular-nums focus:border-accent focus:outline-none disabled:opacity-60'
 
-export function ExerciseBlock({ entry, taken, busy, onEdit, onToggle, onSwap, onAddSet, onRemoveSet }: Props) {
+export function ExerciseBlock({ entry, taken, busy, onEdit, onToggle, onSwap, onRemove, onAddSet, onRemoveSet }: Props) {
   const [picking, setPicking] = useState(false)
   const exercise = getExercise(entry.key)
   const locked = busy || entry.sets.some((s) => s.saving)
@@ -45,14 +46,14 @@ export function ExerciseBlock({ entry, taken, busy, onEdit, onToggle, onSwap, on
 
   return (
     <section className="rounded-2xl border border-line bg-surface p-4">
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold leading-tight">{exerciseName(key, displayName)}</h2>
+      <header className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 lang="de" className="hyphens-auto break-words text-lg font-semibold leading-tight">{exerciseName(key, displayName)}</h2>
           <p className="text-xs text-muted">
             {muscle}Ziel {repMin}-{repMax} {unit} · {rest ?? 0} s Pause
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center">
           <button
             type="button"
             onClick={() => setPicking((open) => !open)}
@@ -61,6 +62,15 @@ export function ExerciseBlock({ entry, taken, busy, onEdit, onToggle, onSwap, on
             className="min-h-9 rounded-lg px-2 text-xs font-semibold text-muted hover:bg-surface-2 hover:text-accent disabled:opacity-40"
           >
             Tauschen
+          </button>
+          <button
+            type="button"
+            onClick={onRemove}
+            disabled={locked}
+            aria-label={`${exerciseName(key, displayName)} entfernen`}
+            className="flex size-11 items-center justify-center rounded-xl text-muted hover:bg-danger/10 hover:text-danger disabled:opacity-40"
+          >
+            <IconTrash className="size-5" />
           </button>
           <span className={`rounded-full rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${done === entry.sets.length ? 'bg-ok/15 text-ok' : 'bg-surface-2 text-muted'}`}>
             {done}/{entry.sets.length}

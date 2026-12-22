@@ -12,9 +12,12 @@ import { exerciseName } from '../plan/exercises'
 import { ExerciseList } from '../plan/DayCard'
 import { fetchLastSets, findOpenWorkout, type WorkoutRow } from './api'
 import { ExerciseBlock } from './ExerciseBlock'
+import { ExerciseSettingsDialog } from './ExerciseSettingsDialog'
+import { PlanChanges } from './PlanChanges'
+import { RemoveExerciseDialog, RemovedRow } from './RemoveExercise'
 import { RestTimer } from './RestTimer'
 import { buildEntriesFromLayout, loadLayout, sessionKeys } from './layout'
-import { buildEntries, hasLoggedSets, pickCustom, pickLibrary, type ExerciseEntry, type ExercisePick } from './session'
+import { buildEntries, countSets, hasLoggedSets, pickCustom, pickLibrary, visibleEntries, type ExerciseEntry, type ExercisePick, type ExerciseSettings } from './session'
 import { useWorkout } from './useWorkout'
 import { WorkoutSummary } from './WorkoutSummary'
 
@@ -69,12 +72,22 @@ function WorkoutSession({ loaded }: { readonly loaded: Loaded }) {
   const { workout, started, entries } = session
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null)
   const [adding, setAdding] = useState(false)
-  const taken = new Set(entries.map((e) => e.key))
+  const [picked, setPicked] = useState<ExercisePick | null>(null)
+  const [removingUid, setRemovingUid] = useState<string | null>(null)
+  const visible = visibleEntries(entries)
+  // Entfernte Übungen dürfen wieder gewählt werden; sie kommen dann mit ihren Sätzen zurück.
+  const taken = new Set(visible.map((e) => e.key))
   const title = loaded.day.title ?? 'Training'
-  const loggedCount = entries.reduce((n, e) => n + e.sets.filter((s) => s.loggedId !== null).length, 0)
-  const totalCount = entries.reduce((n, e) => n + e.sets.length, 0)
+  const { logged: loggedCount, total: totalCount } = countSets(entries)
+  const planChanges = <PlanChanges entries={entries} plan={session.plan} onApply={session.saveTodayToPlan} />
 
-  if (workout?.finished_at) return <WorkoutSummary workout={workout} entries={entries} title={title} />
+  if (workout?.finished_at)
+    return (
+      <WorkoutSummary workout={workout} entries={entries} title={title}>
+        <InlineError message={session.error} />
+        {planChanges}
+      </WorkoutSummary>
+    )
 
   async function handleFinish() {
     if (loggedCount === 0) {
@@ -109,6 +122,19 @@ function WorkoutSession({ loaded }: { readonly loaded: Loaded }) {
     if (pending?.kind === 'removeSet') void session.removeSet(pending.uid)
   }
 
+  function knownSettings(key: string): ExerciseSettings | undefined {
+    const planned = session.plan.find((e) => e.exerciseKey === key)
+    if (planned) return { ...planned, startWeightKg: planned.startWeightKg ?? null }
+    const removed = entries.find((e) => e.key === key && e.removed)
+    return removed && { ...removed, sets: removed.sets.length }
+  }
+
+  function pick(choice: ExercisePick) {
+    setAdding(false)
+    setPicked(choice)
+  }
+
+  const removing = entries.find((e) => e.uid === removingUid)
   const confirmEntry = confirm ? entries.find((e) => e.uid === confirm.uid) : undefined
 
   return (
@@ -141,7 +167,7 @@ function WorkoutSession({ loaded }: { readonly loaded: Loaded }) {
         {!started ? (
           <>
             <div className="rounded-2xl border border-line bg-surface p-4">
-              <ExerciseList day={loaded.day} />
+              {loaded.day.exercises.length > 0 ? <ExerciseList day={loaded.day} /> : <p className="text-sm text-muted">Dieser Tag hat noch keine Übungen. Nach dem Start kannst du welche hinzufügen.</p>}
             </div>
             <p className="text-sm text-muted">
               Gewicht und Wiederholungen sind aus deinem letzten Training vorbefüllt. Nach jedem abgehakten Satz startet der Pausen-Timer.
@@ -152,7 +178,10 @@ function WorkoutSession({ loaded }: { readonly loaded: Loaded }) {
           </>
         ) : (
           <>
-            {entries.map((entry) => (
+            {entries.map((entry) =>
+              entry.removed ? (
+                <RemovedRow key={entry.uid} entry={entry} busy={session.busyUids.includes(entry.uid)} onRestore={() => void session.restoreExercise(entry.uid)} />
+              ) : (
               <ExerciseBlock
                 key={entry.uid}
                 entry={entry}
@@ -161,21 +190,22 @@ function WorkoutSession({ loaded }: { readonly loaded: Loaded }) {
                 onEdit={(setIndex, patch) => session.edit(entry.uid, setIndex, patch)}
                 onToggle={(setIndex) => void session.toggle(entry.uid, setIndex)}
                 onSwap={(pick) => requestSwap(entry.uid, pick)}
+                onRemove={() => setRemovingUid(entry.uid)}
                 onAddSet={() => session.addSetTo(entry.uid)}
                 onRemoveSet={() => requestRemoveSet(entry.uid)}
               />
-            ))}
+              ),
+            )}
+            {visible.length === 0 && (
+              <p className="rounded-2xl border border-dashed border-line p-4 text-sm text-muted">
+                Heute steht keine Übung mehr an. {loggedCount > 0 ? 'Du kannst das Training beenden oder eine Übung hinzufügen.' : 'Füge eine Übung hinzu oder brich das Training oben links ab.'}
+              </p>
+            )}
             {adding ? (
               <ExercisePicker
                 taken={taken}
-                onPickLibrary={(key) => {
-                  setAdding(false)
-                  void session.addExercise(pickLibrary(key))
-                }}
-                onAddCustom={(name) => {
-                  setAdding(false)
-                  void session.addExercise(pickCustom(name))
-                }}
+                onPickLibrary={(key) => pick(pickLibrary(key))}
+                onAddCustom={(name) => pick(pickCustom(name))}
                 onClose={() => setAdding(false)}
               />
             ) : (
@@ -183,6 +213,7 @@ function WorkoutSession({ loaded }: { readonly loaded: Loaded }) {
                 Übung hinzufügen
               </Button>
             )}
+            {planChanges}
           </>
         )}
       </div>
@@ -199,6 +230,29 @@ function WorkoutSession({ loaded }: { readonly loaded: Loaded }) {
           ? `Die abgehakten Sätze von ${exerciseName(confirmEntry.key, confirmEntry.displayName)} werden gelöscht. Der Plan bleibt unverändert.`
           : 'Der letzte Satz ist abgehakt und wird gelöscht.'}
       </ConfirmDialog>
+
+      {removing && (
+        <RemoveExerciseDialog
+          entry={removing}
+          plan={session.plan}
+          onRemove={(scope) => {
+            setRemovingUid(null)
+            void session.removeExercise(removing.uid, scope)
+          }}
+          onCancel={() => setRemovingUid(null)}
+        />
+      )}
+      {picked && (
+        <ExerciseSettingsDialog
+          pick={picked}
+          known={knownSettings(picked.key)}
+          onSave={(settings, scope) => {
+            setPicked(null)
+            void session.addExercise(picked, settings, scope)
+          }}
+          onCancel={() => setPicked(null)}
+        />
+      )}
 
       {session.rest && <RestTimer rest={session.rest} onChange={session.setRest} />}
     </div>

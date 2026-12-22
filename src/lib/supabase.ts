@@ -11,7 +11,21 @@ if (!url || !key) {
 /** Unter diesem Schlüssel legt supabase-js die Session im localStorage ab (Standard der Bibliothek). */
 export const AUTH_STORAGE_KEY = `sb-${new URL(url).hostname.split('.')[0]}-auth-token`
 
+/** So lange darf eine Leseabfrage hängen, bevor der Offline-Vorrat einspringt. */
+const READ_TIMEOUT_MS = 4000
+
+/** Bricht nur Leseabfragen ab. Schreibzugriffe laufen zu Ende, denn sie könnten schon angekommen sein. */
+const fetchWithReadTimeout: typeof fetch = (input, init) => {
+  const isRead = (init?.method ?? 'GET') === 'GET'
+  if (!isRead) return fetch(input, init)
+  const timeout = AbortSignal.timeout(READ_TIMEOUT_MS)
+  return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout })
+}
+
 export const supabase = createClient<Database>(url, key, {
+  // Ohne die eingebauten Wiederholungen (bis zu 7 s je Abfrage): Bei schlechtem Netz im Gym zählt sofort der Vorrat.
+  db: { retry: false },
+  global: { fetch: fetchWithReadTimeout },
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 })
 

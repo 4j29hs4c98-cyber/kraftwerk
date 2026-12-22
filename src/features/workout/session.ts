@@ -1,4 +1,5 @@
-import { customKey, defaultRestSeconds, getExercise, HOLD_SECONDS, isTimed } from '../plan/exercises'
+import type { NewPlanExercise } from '../plan/planModel'
+import { customKey, defaultRestSeconds, exerciseName, getExercise, HOLD_SECONDS, isCustomKey, isTimed } from '../plan/exercises'
 import type { PlanExerciseRow } from '../plan/api'
 import { parseNumber } from '../profile/body'
 import { suggestNext, type LoggedSet, type Suggestion } from './progression'
@@ -23,7 +24,19 @@ export interface ExerciseSpec {
   readonly sets: number
   readonly restSeconds: number | null
   readonly startWeightKg: number | null
+  /** Planübung, für die dieser Eintrag steht; nach einem Tausch weiter die ursprüngliche. null = nur heute dabei. */
+  readonly planKey: string | null
+  readonly removed?: RemovedExercise
 }
+
+/** Im Training entfernt. Der Eintrag bleibt erhalten, damit Rückgängig Platz und Sätze wiederherstellt. */
+export interface RemovedExercise {
+  /** Zusätzlich aus dem Plan gelöscht: was dort stand. */
+  readonly plan: NewPlanExercise | null
+}
+
+/** Einstellbare Werte beim Hinzufügen einer Übung. */
+export type ExerciseSettings = Pick<ExerciseSpec, 'sets' | 'repMin' | 'repMax' | 'restSeconds' | 'startWeightKg'>
 
 export interface ExerciseEntry extends Omit<ExerciseSpec, 'sets'> {
   readonly suggestion: Suggestion
@@ -57,6 +70,9 @@ export function pickCustom(name: string): ExercisePick {
   return { key: customKey(name), displayName: name.trim() }
 }
 
+/** Übung, von der nur Sätze bekannt sind. Eigene Übungen brauchen einen Namen, er wird aus dem Schlüssel gebildet. */
+export const pickLogged = (key: string): ExercisePick => ({ key, displayName: isCustomKey(key) ? exerciseName(key) : null })
+
 export function planSpec(row: PlanExerciseRow): ExerciseSpec {
   const repMin = row.rep_min ?? 8
   return {
@@ -69,6 +85,7 @@ export function planSpec(row: PlanExerciseRow): ExerciseSpec {
     sets: row.sets ?? DEFAULT_SETS,
     restSeconds: row.rest_seconds,
     startWeightKg: row.start_weight_kg,
+    planKey: row.exercise_key,
   }
 }
 
@@ -85,6 +102,7 @@ export function adHocSpec(pick: ExercisePick): ExerciseSpec {
     sets: DEFAULT_SETS,
     restSeconds: defaultRestSeconds(pick.key),
     startWeightKg: null,
+    planKey: null,
   }
 }
 
@@ -124,15 +142,44 @@ export function buildEntries(
   existing: readonly ExistingSet[],
 ): ExerciseEntry[] {
   const planned = exercises.map((row) => buildEntry(planSpec(row), lastSets.get(row.exercise_key) ?? [], existing))
-  const extras = extraKeys(exercises.map((e) => e.exercise_key), existing).map((key) => buildEntry(adHocSpec(pickLibrary(key)), lastSets.get(key) ?? [], existing))
+  const extras = extraKeys(exercises.map((e) => e.exercise_key), existing).map((key) => buildEntry(adHocSpec(pickLogged(key)), lastSets.get(key) ?? [], existing))
   return [...planned, ...extras]
+}
+
+export const visibleEntries = (entries: readonly ExerciseEntry[]): readonly ExerciseEntry[] => entries.filter((e) => !e.removed)
+
+/** Blendet eine Übung aus; ihre abgehakten Sätze gehören weiter zum Training. */
+export function markRemoved(entries: readonly ExerciseEntry[], uid: string, removed: RemovedExercise): ExerciseEntry[] {
+  return entries.map((e) => (e.uid === uid ? { ...e, removed } : e))
+}
+
+export function restoreRemoved(entries: readonly ExerciseEntry[], uid: string): ExerciseEntry[] {
+  return entries.map((e) => {
+    if (e.uid !== uid) return e
+    const { removed: _removed, ...rest } = e
+    return rest
+  })
+}
+
+/** Fortschritt des Trainings; bei entfernten Übungen zählen nur die abgehakten Sätze. */
+export function countSets(entries: readonly ExerciseEntry[]): { readonly logged: number; readonly total: number } {
+  const loggedOf = (e: ExerciseEntry) => e.sets.filter((s) => s.loggedId !== null).length
+  return entries.reduce((n, e) => ({ logged: n.logged + loggedOf(e), total: n.total + (e.removed ? loggedOf(e) : e.sets.length) }), { logged: 0, total: 0 })
+}
+
+/** Abgehakte Sätze eines Eintrags in der Form, in der sie gespeichert sind. */
+export function toExistingSets(entry: ExerciseEntry): ExistingSet[] {
+  return entry.sets.flatMap((s, i) => {
+    const parsed = s.loggedId === null ? null : parseSet(s)
+    return s.loggedId !== null && parsed ? [{ id: s.loggedId, exercise_key: entry.key, set_index: i, weight_kg: parsed.weightKg, reps: parsed.reps }] : []
+  })
 }
 
 /** Tauscht die Übung mit dieser uid; ändert nichts, wenn sie fehlt oder der neue Schlüssel schon vorkommt. */
 export function swapExercise(entries: readonly ExerciseEntry[], uid: string, replacement: ExerciseEntry): ExerciseEntry[] {
   const duplicate = entries.some((e) => e.uid !== uid && e.key === replacement.key)
   if (duplicate || !entries.some((e) => e.uid === uid)) return [...entries]
-  return entries.map((entry) => (entry.uid === uid ? replacement : entry))
+  return entries.map((entry) => (entry.uid === uid ? { ...replacement, planKey: entry.planKey } : entry))
 }
 
 /** Hängt eine Übung an; ein schon vorhandener Schlüssel wird nie doppelt aufgenommen. */

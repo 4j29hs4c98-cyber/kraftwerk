@@ -484,6 +484,7 @@ export type Database = {
         Returns: string
       }
       exercise_progress: { Args: { p_exercise_key: string }; Returns: Json }
+      set_plan_day_exercises: { Args: { p_exercises: Json; p_plan_day_id: string }; Returns: undefined }
       training_stats: { Args: never; Returns: Json }
     }
     Enums: {

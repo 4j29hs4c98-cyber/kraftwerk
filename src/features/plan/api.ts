@@ -1,9 +1,10 @@
-import { cachedRead } from '../../lib/offline'
+import { cachedRead, cachedValues, pendingEntries, submit } from '../../lib/offline'
 import { rpcCreatePlan } from '../../lib/rpc'
 import { supabase, unwrap, unwrapMaybe, UserFacingError } from '../../lib/supabase'
 import type { Tables } from '../../types/database'
 import { nextDayIndex } from './generator'
-import { toCreatePlanArgs, validatePlan, type NewPlan } from './planModel'
+import { applyPendingPlan, dayExerciseErrors, fromRow } from './planDay'
+import { toCreatePlanArgs, validatePlan, type NewPlan, type NewPlanExercise } from './planModel'
 import { hasWeekdays, planForWeekday, weekdayOf, type TodayPlan } from './weekdays'
 
 export type PlanRow = Tables<'plans'>
@@ -27,9 +28,44 @@ export async function savePlan(plan: NewPlan): Promise<string> {
   return rpcCreatePlan(toCreatePlanArgs(plan))
 }
 
-/** Aktiver Plan mit Tagen und Übungen; offline der zuletzt geladene Stand. */
-export function fetchActivePlan(): Promise<PlanDetail | null> {
-  return cachedRead('plan:active', fetchActivePlanFromServer)
+/** Aktiver Plan mit Tagen und Übungen; offline der zuletzt geladene Stand. Wartende Planänderungen sind eingerechnet. */
+export async function fetchActivePlan(): Promise<PlanDetail | null> {
+  return applyPendingPlan(await cachedRead('plan:active', fetchActivePlanFromServer), await pendingEntries())
+}
+
+/** Aktueller Plan ohne Netzzugriff, damit Änderungen im Gym nicht auf eine schlechte Verbindung warten. */
+async function localPlan(): Promise<PlanDetail | null> {
+  // Erst die Warteschlange, dann der Vorrat: Wird dazwischen übertragen, steckt die Änderung schon im Vorrat.
+  const pending = await pendingEntries()
+  const cached = (await cachedValues('plan:active')).at(-1)?.[1] as PlanDetail | null | undefined
+  return cached ? applyPendingPlan(cached, pending) : fetchActivePlan()
+}
+
+let planEdits: Promise<unknown> = Promise.resolve()
+
+/**
+ * Ändert die Übungen eines Plantags dauerhaft, auch offline. Der Tag behält seine id,
+ * anders als bei savePlan: Ein laufendes Training und die Rotation bleiben unberührt.
+ * Änderungen laufen nacheinander, damit keine die vorherige überschreibt.
+ */
+export function updatePlanDay(
+  planDayId: string,
+  change: (current: readonly NewPlanExercise[]) => readonly NewPlanExercise[],
+): Promise<readonly NewPlanExercise[]> {
+  const run = async () => {
+    const day = (await localPlan())?.days.find((d) => d.id === planDayId)
+    if (!day) throw new UserFacingError('Dieser Trainingstag gehört nicht mehr zu deinem aktuellen Plan.')
+    const current = day.exercises.map(fromRow)
+    const next = change(current)
+    if (next === current) return current
+    const errors = dayExerciseErrors(next)
+    if (errors.length > 0) throw new UserFacingError(errors.join(' '))
+    await submit({ kind: 'plan.day.set', planDayId, exercises: next })
+    return next
+  }
+  const result = planEdits.then(run, run)
+  planEdits = result.catch(() => undefined)
+  return result
 }
 
 async function fetchActivePlanFromServer(): Promise<PlanDetail | null> {

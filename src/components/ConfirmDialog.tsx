@@ -9,6 +9,8 @@ interface Props {
   readonly busy?: boolean
   readonly danger?: boolean
   readonly onConfirm: () => void
+  /** Zweite Wahl neben der Bestätigung, etwa "Aus dem Plan löschen". */
+  readonly secondary?: { readonly label: string; readonly danger?: boolean; readonly onSelect: () => void }
   readonly onCancel: () => void
 }
 
@@ -16,7 +18,7 @@ interface Props {
  * Bestätigungsdialog auf Basis von <dialog>: Fokus bleibt im Dialog, Escape bricht ab.
  * Ersetzt window.confirm, das in installierten Web-Apps auf dem iPhone unzuverlässig ist.
  */
-export function ConfirmDialog({ open, title, children, confirmLabel, busy = false, danger = false, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, title, children, confirmLabel, busy = false, danger = false, onConfirm, secondary, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
@@ -45,6 +47,11 @@ export function ConfirmDialog({ open, title, children, confirmLabel, busy = fals
         <Button variant="ghost" onClick={onCancel} disabled={busy}>
           Abbrechen
         </Button>
+        {secondary && (
+          <Button variant={secondary.danger ? 'danger' : 'secondary'} onClick={secondary.onSelect} disabled={busy}>
+            {secondary.label}
+          </Button>
+        )}
         <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} loading={busy}>
           {confirmLabel}
         </Button>

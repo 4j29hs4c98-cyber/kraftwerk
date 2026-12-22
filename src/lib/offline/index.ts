@@ -45,12 +45,22 @@ async function applyToCache(entry: OutboxEntry): Promise<void> {
   await cache.transform(userId, (key, value) => writeThrough(key, value, entry, { userId, openWorkouts }))
 }
 
+/** Ein übertragener Plantag ist vollständig: Ältere gescheiterte Stände desselben Tages würden ihn beim erneuten Senden zurückdrehen. */
+async function dropSupersededPlanEdits({ op }: OutboxEntry): Promise<void> {
+  if (op.kind !== 'plan.day.set') return
+  const old = syncEngine.getSnapshot().failed.filter((f) => f.op?.kind === 'plan.day.set' && f.op.planDayId === op.planDayId)
+  for (const failed of old) await syncEngine.discardFailed(failed.key)
+}
+
 export const syncEngine = createSyncEngine({
   store,
   execute: createExecutor(supabase),
   isOnline,
   canSync: hasFreshSessionFor,
-  onEntryApplied: applyToCache,
+  onEntryApplied: async (entry) => {
+    await applyToCache(entry)
+    await dropSupersededPlanEdits(entry)
+  },
   withLock: withSyncLock,
 })
 
@@ -73,6 +83,13 @@ export function cachedRead<T>(key: string, load: () => Promise<T>, options?: Rea
 /** Offene Trainings, wie sie zuletzt im Vorrat lagen (für Vorschläge nach offline abgeschlossenen Trainings). */
 export function cachedOpenWorkouts(): Promise<OpenWorkoutView[]> {
   return currentUser ? openWorkoutsOf(currentUser) : Promise.resolve([])
+}
+
+/** Abgelegte Werte unter einem Schlüsselpräfix, die ältesten zuerst; ohne Netzzugriff. */
+export async function cachedValues(prefix: string): Promise<ReadonlyArray<readonly [string, unknown]>> {
+  if (!currentUser) return []
+  const rows = await cache.peek(currentUser, prefix)
+  return [...rows].sort((a, b) => a[2] - b[2]).map(([key, value]) => [key, value] as const)
 }
 
 /** Legt einen frisch gespeicherten Stand in den Vorrat (etwa nach einer Profiländerung). */

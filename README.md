@@ -31,8 +31,21 @@ Kraftwerk ist eine installierbare Web-App (PWA) und läuft danach im Vollbild oh
 3. **Zum Home-Bildschirm** wählen, Namen "Kraftwerk" bestätigen, **Hinzufügen**.
 4. Die App über das neue Symbol auf dem Home-Bildschirm starten und dort einmal anmelden.
 
+## Als App aufs Android-Handy
+
+1. https://4j29hs4c98-cyber.github.io/kraftwerk/ in **Chrome** öffnen.
+2. Oben rechts auf die **drei Punkte** tippen.
+3. **Zum Startbildschirm hinzufügen** wählen und **Installieren** bestätigen (je nach Version heißt der Punkt direkt **App installieren**).
+4. Die App über das neue Symbol starten und dort einmal anmelden.
+
+Beim ersten Öffnen der Kamera (Barcode-Scanner) fragt Chrome nach der Erlaubnis: **Beim Verwenden der App zulassen** wählen.
+Wurde sie abgelehnt: in Chrome die Seite öffnen, links neben der Adresse auf das Symbol tippen, **Berechtigungen > Kamera** erlauben.
+
+## Offline und Updates
+
 Die App-Oberfläche wird zwischengespeichert und startet schnell, Trainingsdaten kommen immer frisch aus Supabase
-(Anfragen an `*.supabase.co` werden nie gecacht). Neue Versionen lädt die App selbst: einmal schließen und neu öffnen.
+(Anfragen an `*.supabase.co` hält der Service Worker nie zurück; der letzte Stand liegt je Nutzer in IndexedDB und springt ohne Netz oder nach 4 s Wartezeit ein).
+Änderungen im Training, am Plantag, am Essen und am Gewicht gehen ohne Netz in eine Warteschlange und werden später in Reihenfolge übertragen. Neue Versionen lädt die App selbst: einmal schließen und neu öffnen.
 
 ## Veröffentlichung
 
@@ -104,6 +117,11 @@ Abhängigkeit zu React oder Supabase und ist mit Vitest abgedeckt.
 - **Verlauf:** Abgeschlossene Trainings lassen sich unter Fortschritt korrigieren (Sätze ändern, löschen, nachtragen, Training löschen). Vorschläge
   fürs nächste Training lesen die Sätze bei jedem Start frisch aus der Datenbank, Korrekturen wirken also sofort.
 - **Pläne speichern:** immer über die RPC `create_plan` (eine Transaktion: alter Plan aus, neuer an). Bearbeiten und Import erzeugen einen neuen aktiven Plan.
+  Ausnahme ist das laufende Training: Dort ersetzt `set_plan_day_exercises` nur die Übungen eines Tages. Der Tag behält seine id, sonst verlöre das laufende
+  Training seinen Plantag. Übertragen wird immer der vollständige Stand des Tages (Warteschlange, `plan.day.set`), doppeltes Senden ändert nichts.
+- **Übungen im Training ändern:** Entfernen und Hinzufügen gelten nur heute oder auch im Plan. Entfernte Übungen bleiben als Zeile mit "Rückgängig" stehen,
+  ihre abgehakten Sätze zählen weiter. "Änderungen von heute in den Plan übernehmen" überträgt Tausch, Satzzahlen, neue und entfernte Übungen auf einmal
+  (`workout/todayAsPlan.ts`, getestet). Ein Tag ohne Übungen ist erlaubt.
 - **Wochentage und Ruhetage:** Plantage können einen Wochentag haben (`plan_days.weekday`, 0 = Montag bis 6 = Sonntag; alle Tage oder keiner, jeder
   höchstens einmal) und Ruhetage sein (`is_rest`, ohne Übungen). Mit Wochentagen gilt heute der Tag des heutigen Wochentags (lokal); Ruhetag oder
   Wochentag ohne Eintrag zeigt "Heute ist Ruhetag" mit dem nächsten Trainingstag, trainieren lässt sich trotzdem jeder Tag. Ohne Wochentage bleibt

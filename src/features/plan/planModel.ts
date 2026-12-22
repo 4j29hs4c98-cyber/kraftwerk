@@ -1,4 +1,4 @@
-import type { CreatePlanArgs } from '../../lib/rpc'
+import type { CreatePlanArgs, CreatePlanExerciseArg } from '../../lib/rpc'
 import { getExercise, isCustomKey } from './exercises'
 import type { GeneratedPlan } from './generator'
 
@@ -52,7 +52,7 @@ export function fromGenerated(plan: GeneratedPlan): NewPlan {
 
 const inRange = (n: number, r: { readonly min: number; readonly max: number }): boolean => Number.isInteger(n) && n >= r.min && n <= r.max
 
-function exerciseErrors(ex: NewPlanExercise, where: string): string[] {
+export function exerciseErrors(ex: NewPlanExercise, where: string): string[] {
   const errors: string[] = []
   const name = ex.displayName?.trim() ?? ''
   if (!KEY_PATTERN.test(ex.exerciseKey)) errors.push(`${where}: Ungültiger Übungsschlüssel.`)
@@ -83,7 +83,6 @@ function dayErrors(day: NewPlanDay, index: number): string[] {
     if (day.exercises.length > 0) errors.push(`${label}: Ein Ruhetag hat keine Übungen.`)
     return errors
   }
-  if (day.exercises.length === 0) errors.push(`${label}: Mindestens eine Übung ist nötig.`)
   if (day.exercises.length > PLAN_LIMITS.maxExercisesPerDay) errors.push(`${label}: Höchstens ${PLAN_LIMITS.maxExercisesPerDay} Übungen pro Tag.`)
   const keys = day.exercises.map((e) => e.exerciseKey)
   if (new Set(keys).size !== keys.length) errors.push(`${label}: Eine Übung kommt doppelt vor. Jede Übung darf pro Tag nur einmal im Plan stehen.`)
@@ -99,6 +98,8 @@ export function validatePlan(plan: NewPlan): string[] {
   if (plan.days.length === 0) errors.push('Der Plan braucht mindestens einen Trainingstag.')
   if (plan.days.length > PLAN_LIMITS.maxDays) errors.push(`Höchstens ${PLAN_LIMITS.maxDays} Tage pro Plan.`)
   if (plan.days.length > 0 && plan.days.every((d) => d.isRest)) errors.push('Der Plan braucht mindestens einen Trainingstag.')
+  // Einzelne Tage dürfen leer sein (im Training alle Übungen gelöscht), der ganze Plan nicht.
+  else if (plan.days.every((d) => d.exercises.length === 0)) errors.push('Der Plan braucht mindestens eine Übung.')
   return [...errors, ...weekdayErrors(plan.days), ...plan.days.flatMap(dayErrors)]
 }
 
@@ -124,6 +125,20 @@ const emptyToNull = (value: string | null | undefined): string | null => {
   return trimmed === '' ? null : trimmed
 }
 
+export function toExerciseArg(ex: NewPlanExercise, position: number): CreatePlanExerciseArg {
+  return {
+    exercise_key: ex.exerciseKey,
+    position,
+    sets: ex.sets,
+    rep_min: ex.repMin,
+    rep_max: ex.repMax,
+    rest_seconds: ex.restSeconds,
+    display_name: emptyToNull(ex.displayName),
+    notes: emptyToNull(ex.notes),
+    start_weight_kg: ex.startWeightKg ?? null,
+  }
+}
+
 export function toCreatePlanArgs(plan: NewPlan): CreatePlanArgs {
   return {
     p_name: plan.name.trim(),
@@ -133,17 +148,7 @@ export function toCreatePlanArgs(plan: NewPlan): CreatePlanArgs {
       weekday: day.weekday ?? null,
       title: day.title.trim(),
       is_rest: day.isRest ?? false,
-      exercises: (day.isRest ? [] : day.exercises).map((ex, position) => ({
-        exercise_key: ex.exerciseKey,
-        position,
-        sets: ex.sets,
-        rep_min: ex.repMin,
-        rep_max: ex.repMax,
-        rest_seconds: ex.restSeconds,
-        display_name: emptyToNull(ex.displayName),
-        notes: emptyToNull(ex.notes),
-        start_weight_kg: ex.startWeightKg ?? null,
-      })),
+      exercises: (day.isRest ? [] : day.exercises).map(toExerciseArg),
     })),
   }
 }

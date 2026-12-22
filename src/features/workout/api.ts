@@ -1,7 +1,7 @@
-import { cachedOpenWorkouts, cachedRead, currentUserId, pendingEntries, submit, syncEngine } from '../../lib/offline'
+import { cachedOpenWorkouts, cachedRead, cachedValues, currentUserId, pendingEntries, submit, syncEngine } from '../../lib/offline'
 import { check, supabase, unwrap, unwrapMaybe } from '../../lib/supabase'
 import type { Tables } from '../../types/database'
-import { applyPendingToLastSets, applyPendingToOpenWorkout, referencedWorkoutIds } from './pending'
+import { applyPendingToLastSets, applyPendingToOpenWorkout, mergeCachedLastSets, referencedWorkoutIds } from './pending'
 import type { LoggedSet } from './progression'
 
 export type WorkoutRow = Tables<'workouts'>
@@ -11,6 +11,8 @@ export type WorkoutSetRow = Tables<'workout_sets'>
 const HISTORY_WORKOUTS = 30
 /** Ein offenes Workout gilt nur so lange als fortsetzbar. */
 const RESUME_WINDOW_MS = 12 * 60 * 60 * 1000
+const LAST_SETS = 'workout:lastSets:'
+const HISTORY_WAIT_MS = 2500
 
 /**
  * Sätze des jeweils letzten abgeschlossenen Workouts, in dem die Übung vorkam.
@@ -18,8 +20,17 @@ const RESUME_WINDOW_MS = 12 * 60 * 60 * 1000
  */
 export async function fetchLastSets(exerciseKeys: readonly string[]): Promise<ReadonlyMap<string, readonly LoggedSet[]>> {
   if (exerciseKeys.length === 0) return new Map()
-  const server = await cachedRead(`workout:lastSets:${[...exerciseKeys].sort().join(',')}`, () => fetchLastSetsFromServer(exerciseKeys), { empty: new Map() })
+  // Nach einer Planänderung gibt es für die neue Zusammenstellung offline noch keinen Vorrat: dann je Übung aus den vorhandenen.
+  const empty = mergeCachedLastSets(await cachedValues(LAST_SETS), exerciseKeys)
+  const server = await cachedRead(`${LAST_SETS}${[...exerciseKeys].sort().join(',')}`, () => fetchLastSetsFromServer(exerciseKeys), { empty })
   return applyPendingToLastSets(server, await pendingEntries(), exerciseKeys, await cachedOpenWorkouts())
+}
+
+/** Letzte Sätze einer Übung, ohne im Training auf eine schlechte Verbindung zu warten: nach kurzer Zeit zählt der Vorrat. */
+export async function fetchLastSetsSoon(exerciseKey: string): Promise<readonly LoggedSet[]> {
+  const local = async () => mergeCachedLastSets(await cachedValues(LAST_SETS), [exerciseKey])
+  const slow = new Promise<void>((resolve) => setTimeout(resolve, HISTORY_WAIT_MS)).then(local)
+  return (await Promise.race([fetchLastSets([exerciseKey]), slow])).get(exerciseKey) ?? []
 }
 
 async function fetchLastSetsFromServer(exerciseKeys: readonly string[]): Promise<ReadonlyMap<string, readonly LoggedSet[]>> {

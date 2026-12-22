@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Stat } from '../../components/Card'
 import { formatDuration } from '../../lib/date'
@@ -7,7 +8,14 @@ import { totalVolume } from './summary'
 
 const NUMBER = new Intl.NumberFormat('de-DE')
 
-export function WorkoutSummary({ workout, entries, title }: { readonly workout: WorkoutRow; readonly entries: readonly ExerciseEntry[]; readonly title: string }) {
+interface Props {
+  readonly workout: WorkoutRow
+  readonly entries: readonly ExerciseEntry[]
+  readonly title: string
+  readonly children?: ReactNode
+}
+
+export function WorkoutSummary({ workout, entries, title, children }: Props) {
   const sets = loggedSets(entries)
   const duration = workout.finished_at ? new Date(workout.finished_at).getTime() - new Date(workout.started_at).getTime() : 0
   const exercisesDone = entries.filter((e) => e.sets.some((s) => s.loggedId !== null)).length
@@ -23,6 +31,7 @@ export function WorkoutSummary({ workout, entries, title }: { readonly workout: 
         <Stat label="Sätze" value={String(sets.length)} />
         <Stat label="Übungen" value={String(exercisesDone)} />
       </div>
+      {children && <div className="mt-6">{children}</div>}
       <Link to="/heute" className="mt-8 flex min-h-14 items-center justify-center rounded-2xl bg-accent text-lg font-bold text-accent-ink">
         Zur Übersicht
       </Link>

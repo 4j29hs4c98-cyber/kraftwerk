@@ -1,3 +1,5 @@
+import { dayExerciseErrors } from '../../features/plan/planDay'
+import type { NewPlanExercise } from '../../features/plan/planModel'
 import type { TablesInsert } from '../../types/database'
 
 /** Neuer Essens-Eintrag mit im Client erzeugter id, damit ein erneutes Senden keine Kopie anlegt. */
@@ -35,6 +37,8 @@ export type OutboxOp =
   | { readonly kind: 'food.delete'; readonly id: string }
   /** bodyFatPct null: ein schon gespeicherter Körperfettwert des Tages bleibt erhalten. */
   | { readonly kind: 'weight.upsert'; readonly measuredOn: string; readonly weightKg: number; readonly bodyFatPct: number | null }
+  /** Vollständiger Stand eines Plantags; der Tag behält seine id, damit ein laufendes Training weitergeht. */
+  | { readonly kind: 'plan.day.set'; readonly planDayId: string; readonly exercises: readonly NewPlanExercise[] }
 
 export interface OutboxEntry {
   /** Speicherschlüssel; sortiert in Reihenfolge des Eintragens. */
@@ -83,6 +87,20 @@ function isFoodPayload(e: unknown): boolean {
   )
 }
 
+function isPlanExercise(e: unknown): e is NewPlanExercise {
+  return (
+    isObj(e) &&
+    isText(e.exerciseKey, 100) &&
+    isNum(e.sets) &&
+    isNum(e.repMin) &&
+    isNum(e.repMax) &&
+    isNum(e.restSeconds) &&
+    optional(e.displayName, (x) => typeof x === 'string') &&
+    optional(e.notes, (x) => typeof x === 'string') &&
+    optional(e.startWeightKg, isNum)
+  )
+}
+
 /** Prüft die Felder je Art. Was hier durchfällt, wird nie gesendet, sondern landet in der Fehlerliste. */
 export function isValidOp(op: unknown): op is OutboxOp {
   if (!isObj(op)) return false
@@ -104,6 +122,8 @@ export function isValidOp(op: unknown): op is OutboxOp {
       return isId(op.id) && isText(op.name) && isNum(op.kcal) && isNum(op.proteinG) && optional(op.carbsG, isNum) && optional(op.fatG, isNum)
     case 'weight.upsert':
       return isDay(op.measuredOn) && isNum(op.weightKg) && op.weightKg > 0 && optional(op.bodyFatPct, isNum)
+    case 'plan.day.set':
+      return isId(op.planDayId) && Array.isArray(op.exercises) && op.exercises.every(isPlanExercise) && dayExerciseErrors(op.exercises).length === 0
     default:
       return false
   }
@@ -145,5 +165,7 @@ export function describeOp(op: OutboxOp | null): string {
       return 'Essen gelöscht'
     case 'weight.upsert':
       return `Gewicht ${op.weightKg} kg am ${op.measuredOn}`
+    case 'plan.day.set':
+      return `Trainingsplan geändert (${op.exercises.length} Übungen am Tag)`
   }
 }

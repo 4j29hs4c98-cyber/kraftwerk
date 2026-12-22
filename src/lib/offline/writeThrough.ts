@@ -1,4 +1,6 @@
 import { applyPendingFood } from '../../features/nutrition/pending'
+import type { PlanDetail } from '../../features/plan/api'
+import { applyPendingPlan } from '../../features/plan/planDay'
 import { applyPendingWeights } from '../../features/progress/pending'
 import { applyPendingToOpenWorkout, type OpenWorkoutView } from '../../features/workout/pending'
 import type { Tables } from '../../types/database'
@@ -57,6 +59,8 @@ export function writeThrough(key: string, value: unknown, entry: OutboxEntry, ct
     return KEEP
   }
 
+  if (op.kind === 'plan.day.set') return key === 'plan:active' && value ? applyPendingPlan(value as PlanDetail, one) : KEEP
+
   // Ab hier Trainings-Einträge.
   if (key.startsWith('workout:open:')) {
     if (value !== null && !asOpen(value)) return KEEP
@@ -67,11 +71,12 @@ export function writeThrough(key: string, value: unknown, entry: OutboxEntry, ct
     const sets = ctx.openWorkouts.find((w) => w.workout.id === op.id)?.sets ?? []
     if (sets.length === 0) return KEEP
     const next = new Map(value)
-    for (const exerciseKey of key.slice('workout:lastSets:'.length).split(',')) {
+    const keys = key.slice('workout:lastSets:'.length).split(',')
+    for (const exerciseKey of keys) {
       const own = sets.filter((s) => s.exercise_key === exerciseKey).sort((a, b) => a.set_index - b.set_index)
       if (own.length > 0) next.set(exerciseKey, own.map((s) => ({ weightKg: s.weight_kg, reps: s.reps })))
     }
-    return next
+    return keys.some((k) => sets.some((s) => s.exercise_key === k)) ? next : KEEP
   }
 
   if (key.startsWith('workouts:days:') && op.kind === 'workout.start') {

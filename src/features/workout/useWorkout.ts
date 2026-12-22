@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toMessage } from '../../lib/supabase'
-import type { PlanDay } from '../plan/api'
-import { deleteSet, discardWorkout, fetchLastSets, finishWorkout, logSet, startWorkout, type WorkoutRow } from './api'
+import { updatePlanDay, type PlanDay } from '../plan/api'
+import { fromRow, insertExercise } from '../plan/planDay'
+import { deleteSet, discardWorkout, fetchLastSetsSoon, finishWorkout, logSet, startWorkout, type WorkoutRow } from './api'
 import { clearLayout, saveLayout } from './layout'
+import { entryToPlan, todayAsPlan } from './todayAsPlan'
 import type { RestState } from './RestTimer'
 import {
   addSet,
@@ -12,16 +14,24 @@ import {
   hasLoggedSets,
   hasSavingSet,
   loggedKeysToDelete,
+  markRemoved,
   parseSet,
   removeLastSet,
+  restoreRemoved,
   swapExercise,
+  toExistingSets,
   updateSetByUid,
   type ExerciseEntry,
   type ExercisePick,
+  type ExerciseSettings,
+  type RemovedExercise,
   type SetEntry,
 } from './session'
 
 const DEFAULT_REST_SECONDS = 90
+
+/** Gilt eine Änderung nur für dieses Training oder auch für den Trainingsplan? */
+export type ChangeScope = 'today' | 'plan'
 
 export function useWorkout(day: PlanDay, initialEntries: readonly ExerciseEntry[], initialWorkout: WorkoutRow | null) {
   const [workout, setWorkout] = useState<WorkoutRow | null>(initialWorkout)
@@ -38,13 +48,16 @@ export function useWorkout(day: PlanDay, initialEntries: readonly ExerciseEntry[
   const workoutRef = useRef<WorkoutRow | null>(initialWorkout)
   const entriesRef = useRef<readonly ExerciseEntry[]>(initialEntries)
   const busyRef = useRef<ReadonlySet<string>>(new Set())
+  // Stand des Plantags, wie er dauerhaft gespeichert ist (samt noch nicht übertragener Änderungen).
+  const [plan, setPlan] = useState(() => day.exercises.map(fromRow))
+  useEffect(() => setPlan(day.exercises.map(fromRow)), [day])
 
   /** Wendet eine Änderung auf den aktuellen Stand an (nie auf einen veralteten) und merkt sich auf Wunsch den Aufbau. */
   function apply(fn: (prev: readonly ExerciseEntry[]) => readonly ExerciseEntry[], persist = false) {
     entriesRef.current = fn(entriesRef.current)
     setEntriesState(entriesRef.current)
     const current = workoutRef.current
-    if (persist && current) saveLayout(current.id, entriesRef.current)
+    if (persist && current && !current.finished_at) saveLayout(current.id, entriesRef.current)
   }
 
   const edit = (uid: string, setIndex: number, patch: Partial<SetEntry>) => apply((prev) => updateSetByUid(prev, uid, setIndex, patch))
@@ -58,6 +71,8 @@ export function useWorkout(day: PlanDay, initialEntries: readonly ExerciseEntry[
   }
 
   const findEntry = (uid: string) => entriesRef.current.find((e) => e.uid === uid)
+  /** Reihenfolge im Training samt entfernter Übungen; bestimmt, wo eine Übung in den Plan zurückkehrt. */
+  const planOrder = () => entriesRef.current.map((e) => e.planKey ?? e.key)
   const isLocked = (entry: ExerciseEntry) => busyRef.current.has(entry.uid) || hasSavingSet(entry)
 
   function start() {
@@ -142,12 +157,13 @@ export function useWorkout(day: PlanDay, initialEntries: readonly ExerciseEntry[
 
   /** Neuer Eintrag für eine gewählte Übung inklusive Vorschlag aus dem letzten Mal; null bei Dublette oder Fehler. */
   async function prepareEntry(pick: ExercisePick, ignoreUid?: string): Promise<ExerciseEntry | null> {
-    if (entriesRef.current.some((e) => e.key === pick.key && e.uid !== ignoreUid)) {
-      setError('Diese Übung ist in diesem Training schon dabei.')
+    const duplicate = entriesRef.current.find((e) => e.key === pick.key && e.uid !== ignoreUid)
+    if (duplicate) {
+      setError(duplicate.removed ? 'Diese Übung hast du heute entfernt. Hol sie mit "Rückgängig" zurück.' : 'Diese Übung ist in diesem Training schon dabei.')
       return null
     }
     try {
-      const history = (await fetchLastSets([pick.key])).get(pick.key) ?? []
+      const history = await fetchLastSetsSoon(pick.key)
       return buildEntry(adHocSpec(pick), history, [])
     } catch (err) {
       setError(toMessage(err, 'Die Übung konnte nicht geladen werden.'))
@@ -176,12 +192,97 @@ export function useWorkout(day: PlanDay, initialEntries: readonly ExerciseEntry[
     }
   }
 
-  async function addExercise(pick: ExercisePick) {
+  /** Führt eine Planänderung aus und zeigt Fehler an; true = gespeichert (offline in der Warteschlange). */
+  async function changePlan(change: Parameters<typeof updatePlanDay>[1]): Promise<boolean> {
+    try {
+      setPlan([...(await updatePlanDay(day.id, change))])
+      return true
+    } catch (err) {
+      setError(toMessage(err, 'Der Trainingsplan konnte nicht geändert werden.'))
+      return false
+    }
+  }
+
+  /**
+   * Fügt eine Übung mit den gewählten Werten an, auf Wunsch auch im Plan. Eine heute schon
+   * entfernte Übung kommt mit ihren abgehakten Sätzen zurück, statt sie zu überschreiben.
+   */
+  async function addExercise(pick: ExercisePick, settings: ExerciseSettings, scope: ChangeScope) {
     setError(null)
-    const fresh = await prepareEntry(pick)
-    if (!fresh) return
-    if (entriesRef.current.some((e) => e.key === fresh.key)) return setError('Diese Übung ist in diesem Training schon dabei.')
-    apply((prev) => appendExercise(prev, fresh), true)
+    const history = await fetchLastSetsSoon(pick.key).catch(() => [])
+    const removed = entriesRef.current.find((e) => e.key === pick.key && e.removed)
+    const planKey = scope === 'plan' ? pick.key : removed?.removed?.plan ? null : (removed?.planKey ?? null)
+    const notes = removed?.notes ?? plan.find((e) => e.exerciseKey === pick.key)?.notes ?? null
+    const spec = { ...adHocSpec(pick), ...settings, notes, planKey }
+    const fresh = buildEntry(spec, history, removed ? toExistingSets(removed) : [])
+    if (!removed && entriesRef.current.some((e) => e.key === pick.key)) return setError('Diese Übung ist in diesem Training schon dabei.')
+    if (scope === 'plan') {
+      const target = { ...entryToPlan(fresh), sets: settings.sets }
+      const isSaved = await changePlan((current) =>
+        current.some((e) => e.exerciseKey === target.exerciseKey) ? current.map((e) => (e.exerciseKey === target.exerciseKey ? target : e)) : insertExercise(current, target, planOrder()),
+      )
+      if (!isSaved) return
+    }
+    apply((prev) => (removed ? prev.map((e) => (e.uid === removed.uid ? { ...fresh, uid: removed.uid } : e)) : appendExercise(prev, fresh)), true)
+  }
+
+  /** Entfernt eine Übung aus dem Training, auf Wunsch auch aus dem Plan. Abgehakte Sätze bleiben gespeichert. */
+  async function removeExercise(uid: string, scope: ChangeScope) {
+    const entry = findEntry(uid)
+    if (!entry || entry.removed || isLocked(entry)) return
+    setError(null)
+    markBusy(uid, true)
+    try {
+      let removed: RemovedExercise = { plan: null }
+      if (scope === 'plan') {
+        const isSaved = await changePlan((current) => {
+          const exercise = current.find((e) => e.exerciseKey === entry.planKey)
+          if (!exercise) return current
+          removed = { plan: exercise }
+          return current.filter((e) => e !== exercise)
+        })
+        if (!isSaved) return
+      }
+      apply((prev) => markRemoved(prev, uid, removed), true)
+    } finally {
+      markBusy(uid, false)
+    }
+  }
+
+  /** Macht das Entfernen rückgängig: gleiche Stelle, gleiche Sätze und, falls dort gelöscht, auch wieder im Plan. */
+  async function restoreExercise(uid: string) {
+    const entry = findEntry(uid)
+    if (!entry?.removed || busyRef.current.has(uid)) return
+    setError(null)
+    markBusy(uid, true)
+    try {
+      const { plan: fromPlan } = entry.removed
+      if (fromPlan && !(await changePlan((current) => insertExercise(current, fromPlan, planOrder())))) return
+      apply((prev) => restoreRemoved(prev, uid), true)
+    } finally {
+      markBusy(uid, false)
+    }
+  }
+
+  /** Übernimmt den heutigen Aufbau in den Plan. Danach steht jeder sichtbare Eintrag für sich selbst im Plan. */
+  async function saveTodayToPlan(): Promise<boolean> {
+    setError(null)
+    let before = plan
+    const isSaved = await changePlan((current) => {
+      before = [...current]
+      return todayAsPlan(entriesRef.current, current).next
+    })
+    if (!isSaved) return false
+    apply(
+      (prev) =>
+        prev.map((e) => {
+          if (!e.removed) return { ...e, planKey: e.key }
+          const exercise = before.find((p) => p.exerciseKey === e.planKey)
+          return exercise ? { ...e, removed: { plan: exercise } } : e
+        }),
+      true,
+    )
+    return true
   }
 
   function addSetTo(uid: string) {
@@ -241,5 +342,5 @@ export function useWorkout(day: PlanDay, initialEntries: readonly ExerciseEntry[
     }
   }
 
-  return { workout, started, entries, busyUids, rest, setRest, error, busy, start, edit, toggle, swap, addExercise, addSetTo, removeSet, finish, discard }
+  return { workout, started, entries, plan, busyUids, rest, setRest, error, busy, start, edit, toggle, swap, addExercise, removeExercise, restoreExercise, saveTodayToPlan, addSetTo, removeSet, finish, discard }
 }

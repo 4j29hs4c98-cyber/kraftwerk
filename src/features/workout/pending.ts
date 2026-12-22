@@ -137,6 +137,17 @@ export function applyPendingToLastSets(
   )
 }
 
+/** Sucht letzte Sätze je Übung aus allen abgelegten Zusammenstellungen; spätere Einträge der Liste sind neuer. */
+export function mergeCachedLastSets(cached: ReadonlyArray<readonly [string, unknown]>, exerciseKeys: readonly string[]): ReadonlyMap<string, readonly LoggedSet[]> {
+  const newestFirst = cached.flatMap(([, value]) => (value instanceof Map ? [value as ReadonlyMap<string, readonly LoggedSet[]>] : [])).reverse()
+  return new Map(
+    exerciseKeys.flatMap((key) => {
+      const newest = newestFirst.find((m) => (m.get(key)?.length ?? 0) > 0)?.get(key)
+      return newest ? [[key, newest] as const] : []
+    }),
+  )
+}
+
 /** Ids aller Trainings, auf die sich Einträge beziehen (wartend oder in der Fehlerliste). */
 export function referencedWorkoutIds(ops: ReadonlyArray<OutboxEntry['op'] | null>): ReadonlySet<string> {
   return new Set(

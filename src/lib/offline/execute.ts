@@ -1,10 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Database, TablesInsert } from '../../types/database'
+import { toExerciseArg } from '../../features/plan/planModel'
+import type { Database, Json, TablesInsert } from '../../types/database'
 import type { WriteResult } from './errors'
 import type { FoodInsertPayload, OutboxOp } from './ops'
 import type { Executor } from './outbox'
 
-type Client = Pick<SupabaseClient<Database>, 'from'>
+type Client = Pick<SupabaseClient<Database>, 'from' | 'rpc'>
 
 /**
  * Nur die erlaubten Spalten senden. Vor allem user_id kommt nie aus dem Client:
@@ -33,7 +34,8 @@ const toResult = ({ status, error }: { status: number; error: unknown }): WriteR
  * Übersetzt Einträge der Warteschlange in Supabase-Aufrufe. Alle sind
  * wiederholbar: Anlegen per upsert (Workouts und Essen auf ihre im Client
  * erzeugte id mit ignoreDuplicates, Sätze auf workout/Übung/Satznummer, Gewicht
- * auf Nutzer/Tag), Ändern und Löschen über feste Schlüssel.
+ * auf Nutzer/Tag), Ändern und Löschen über feste Schlüssel, Plantage als
+ * vollständiger Stand.
  */
 export function createExecutor(client: Client): Executor {
   return async (op: OutboxOp) => {
@@ -80,6 +82,10 @@ export function createExecutor(client: Client): Executor {
               { measured_on: op.measuredOn, weight_kg: op.weightKg, ...(op.bodyFatPct === null ? {} : { body_fat_pct: op.bodyFatPct }) },
               { onConflict: 'user_id,measured_on' },
             ),
+        )
+      case 'plan.day.set':
+        return toResult(
+          await client.rpc('set_plan_day_exercises', { p_plan_day_id: op.planDayId, p_exercises: op.exercises.map(toExerciseArg) as unknown as Json }),
         )
     }
   }

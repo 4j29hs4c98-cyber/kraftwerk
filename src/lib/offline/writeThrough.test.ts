@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyPendingFood } from '../../features/nutrition/pending'
 import { createReadCache } from './cache'
-import type { OutboxOp } from './ops'
+import { isValidOp, type OutboxOp } from './ops'
 import { createSyncEngine } from './outbox'
 import { createMemoryStore } from './store'
 import { writeThrough } from './writeThrough'
@@ -69,5 +69,26 @@ describe('Vorrat nach dem Abgleich', () => {
     const finish = { key: 'k', userId: 'u1', createdAt: '', op: { kind: 'workout.finish', id: 'w1', finishedAt: '2026-10-28T11:00:00.000Z' } as const }
     const next = writeThrough('workout:lastSets:bench,squat', new Map([['bench', [{ weightKg: 60, reps: 8 }]]]), finish, { userId: 'u1', openWorkouts: [open] })
     expect(next).toEqual(new Map([['bench', [{ weightKg: 70, reps: 5 }]]]))
+  })
+
+  it('hält eine offline gespeicherte Planänderung nach dem Abgleich im Vorrat, der Tag behält seine id', async () => {
+    const ctx = setup()
+    await ctx.engine.setUser('u1')
+    const plan = { plan: { id: 'p' }, days: [{ id: 'd1', exercises: [] }] }
+    await ctx.cache.read('u1', 'plan:active', async () => plan)
+    const exercise = { exerciseKey: 'latzug', sets: 4, repMin: 8, repMax: 12, restSeconds: 90 }
+    await ctx.engine.enqueue({ kind: 'plan.day.set', planDayId: 'd1', exercises: [exercise] })
+    expect(await ctx.engine.replay()).toBe('done')
+    ctx.setOnline(false)
+    const cached = await ctx.cache.read<{ days: { id: string; exercises: { exercise_key: string; sets: number }[] }[] }>('u1', 'plan:active', () => Promise.reject(NETWORK_ERROR))
+    expect(cached.days[0]).toMatchObject({ id: 'd1', exercises: [{ exercise_key: 'latzug', sets: 4 }] })
+  })
+
+  it('sendet ungültige Planänderungen nie', () => {
+    const op = (exercises: unknown) => isValidOp({ kind: 'plan.day.set', planDayId: 'd1', exercises })
+    expect(op([])).toBe(true)
+    expect(op([{ exerciseKey: 'latzug', sets: 0, repMin: 8, repMax: 12, restSeconds: 90 }])).toBe(false)
+    expect(op([{ exerciseKey: 'latzug' }])).toBe(false)
+    expect(op('x')).toBe(false)
   })
 })

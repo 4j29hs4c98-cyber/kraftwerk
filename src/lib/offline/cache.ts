@@ -54,10 +54,10 @@ export function createReadCache(store: KeyValueStore, deps: { readonly isOnline:
     }
   }
 
-  async function peek(userId: string, prefix: string): Promise<Array<readonly [string, unknown]>> {
+  async function peek(userId: string, prefix: string): Promise<Array<readonly [string, unknown, number]>> {
     const base = userPrefix(userId)
     const rows = await store.entries(base + prefix)
-    return rows.flatMap(([k, v]) => (isRecord(v) ? [[k.slice(base.length), v.value] as const] : []))
+    return rows.flatMap(([k, v]) => (isRecord(v) ? [[k.slice(base.length), v.value, v.savedAt] as const] : []))
   }
 
   return {
@@ -89,7 +89,7 @@ export function createReadCache(store: KeyValueStore, deps: { readonly isOnline:
 
     write,
 
-    /** Alle Werte unter einem Schlüsselpräfix des Nutzers, Schlüssel ohne Nutzerteil. */
+    /** Alle Werte unter einem Schlüsselpräfix des Nutzers, Schlüssel ohne Nutzerteil, dazu der Zeitpunkt des Ablegens. */
     peek,
 
     /**
